@@ -1,16 +1,26 @@
 #!/usr/bin/env bash
-# Run a spark CLI subcommand in the app image, offline, with the local index,
-# corpus, data and runs folders mounted. Usage:
+# Run a spark CLI subcommand in the app image, offline. OrbStack cannot read bind mounts under
+# ~/Desktop (no macOS Files & Folders access), so the corpus, index and a work folder live in
+# ~/Development/spark-pubmed-data (corpus/ and indexes/ here are symlinks to it). data/ and
+# scripts/ are synced into the work folder first; runs/ is synced back afterwards.
 #   scripts/docker_task.sh task1 --questions /work/data/samples/task1_sample.jsonl --out /work/runs/t1.jsonl
 set -euo pipefail
 cd "$(dirname "$0")/.."
+D="${SPARK_DATA:-$HOME/Development/spark-pubmed-data}"
 IMAGE="${SPARK_IMAGE:-spark-pubmed:dev}"
-exec docker run --rm --network none \
+mkdir -p "$D/work/runs"
+rsync -a --delete data/ "$D/work/data/"
+rsync -a --delete scripts/ "$D/work/scripts/"
+set +e
+docker run --rm --network none \
   -e SPARK_LLM_THREADS="${SPARK_LLM_THREADS:-6}" \
   -e SPARK_TORCH_THREADS="${SPARK_TORCH_THREADS:-4}" \
   -e SPARK_TEAM_ID="${SPARK_TEAM_ID:-TEAM_ID}" \
-  -v "$PWD/indexes:/data/index:ro" \
-  -v "$PWD/corpus:/data/corpus:ro" \
-  -v "$PWD/data:/work/data" \
-  -v "$PWD/runs:/work/runs" \
+  -v "$D/indexes:/data/index:ro" \
+  -v "$D/corpus:/data/corpus:ro" \
+  -v "$D/work:/work" \
+  ${SPARK_ENTRYPOINT:+--entrypoint "$SPARK_ENTRYPOINT"} \
   "$IMAGE" "$@"
+rc=$?
+rsync -a "$D/work/runs/" runs/
+exit $rc
