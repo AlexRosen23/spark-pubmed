@@ -1,0 +1,27 @@
+.venv/
+__pycache__/
+*.pyc
+corpus/
+indexes/
+models/
+runs/
+*.xml.gz
+*.parquet
+.env*
+!.env.example
+
+# --- baseline added by new-github-project.sh: never commit secrets, local data or dependencies ---
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets*
+*.sqlite
+*.sqlite-*
+*.db
+node_modules/
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
