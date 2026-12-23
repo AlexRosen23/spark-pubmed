@@ -79,6 +79,7 @@ DEFAULT_W = {
     "notes_pen": 3.0,   # comments, errata, letters, news
     "trial": 1.0,       # trial publication type when the request is about a trial/approval
     "noabs_pen": 0.5,
+    "early": 0.5,       # earliest among the strongest CE matches, for first/landmark requests
 }
 
 
@@ -157,6 +158,11 @@ class Task1:
         trial_q = bool(TRIAL.search(q))
         review_q = bool(REVIEW_Q.search(q))
         w = self.w
+        # priority signal: among the 10 best cross-encoder matches, earlier papers rank higher for "first" requests
+        top10 = sorted(zip(hd, ce), key=lambda x: -x[1])[:10]
+        years = sorted({d.year for d, _ in top10 if d.year})
+        early_rank = {y: i for i, y in enumerate(years)}
+        top10_ids = {d.pmid for d, _ in top10}
         scored = []
         for d, s in zip(hd, ce):
             pts = " ".join(d.pubtypes).lower()
@@ -179,6 +185,7 @@ class Task1:
             f["notes_pen"] = -1.0 if re.search(r"comment|erratum|published erratum|letter|news|editorial|retraction", pts) else 0.0
             f["trial"] = 1.0 if (trial_q and "trial" in pts) else 0.0
             f["noabs_pen"] = -1.0 if not d.abstract else 0.0
+            f["early"] = (1.0 - early_rank.get(d.year, 9) / max(1, len(years))) if (landmark and d.pmid in top10_ids) else 0.0
             score = sum(w[k_] * v for k_, v in f.items())
             scored.append((d.pmid, score, f))
         scored.sort(key=lambda x: -x[1])
