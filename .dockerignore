@@ -1,0 +1,9 @@
+.git
+.venv
+corpus
+indexes
+runs
+docs
+**/__pycache__
+models/**/*.bin
+models/**/.cache

@@ -1,0 +1,6 @@
+# CPU-only runtime (torch comes from the PyTorch CPU index, see Dockerfile)
+torch==2.16.0
+transformers==5.27.1
+tantivy==0.27.0
+zstandard
+numpy
