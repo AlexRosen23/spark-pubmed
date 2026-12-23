@@ -5,5 +5,6 @@ indexes
 runs
 docs
 **/__pycache__
-models/**/*.bin
+models/MedCPT-Query-Encoder/*.bin
+models/MedCPT-Article-Encoder/*.bin
 models/**/.cache

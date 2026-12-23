@@ -1,4 +1,82 @@
 # SPARK PubMed
 
-Entries for the NIH/NLM SPARK PubMed/PMC Challenge (Task 1: known-item retrieval, Task 2: grounded synthesis).
-Local, open-weight models only; runs fully offline inside Docker.
+Entries for the **NIH/NLM SPARK PubMed/PMC Challenge**:
+
+- **Task 1, Known-Item & Provenance Retrieval:** return up to 5 PMIDs for a natural-language request for one specific paper. Scored on MRR.
+- **Task 2, Open-Ended Exploratory Information Needs:** a concise, cited, evidence-grounded synthesis. Scored on grounded nugget F1 plus conflict coverage.
+
+The system runs **fully offline on CPU** inside one Docker image. It uses only open-weight models, all bundled in the image:
+
+| Component | Model / tool | Licence |
+|---|---|---|
+| Lexical retrieval | BM25 via [tantivy](https://github.com/quickwit-oss/tantivy) over title, abstract, MeSH/keywords and authors | MIT |
+| Dense scoring + reranking | NCBI MedCPT Cross-Encoder (and Query/Article bi-encoders) | public domain (US Gov) |
+| LLM (query hints, synthesis) | Qwen3.5-4B-Instruct, GGUF Q4_K_M, served by llama.cpp `llama-server` | Apache-2.0 / MIT |
+| Corpus | SPARK PubMed baseline (`ftp.ncbi.nlm.nih.gov/pubmed/.pubmed-spark/`, 1,306 files) | NLM terms |
+
+## Architecture
+
+```
+               +-------------------- offline container --------------------+
+question ----> | Task 1                                                    |
+               |  LLM hints: guessed records (title/author/year), keywords, |
+               |             2-sentence HyDE abstract                       |
+               |  BM25 channels (question, title-only, keywords, HyDE,      |
+               |             each guessed title [+author]) --RRF--> pool    |
+               |  MedCPT cross-encoder on the head + features:              |
+               |    title match to guesses, author/year match,              |
+               |    log in-corpus citations (landmark intent),              |
+               |    pub-type priors (review / comment penalties, trials)    |
+               |  linear score -> top 5 PMIDs                               |
+               |                                                            |
+               | Task 2                                                     |
+               |  BM25 (question + LLM keyword query) -> MedCPT rerank      |
+               |  evidence = best abstract sentences (verbatim; <=2/paper)  |
+               |  LLM writes <=5 sentences citing numbered evidence only    |
+               |  citation checker: lexical support per (sentence, excerpt),|
+               |    unsupported citations/sentences dropped, refs renumbered|
+               +------------------------------------------------------------+
+                  /data/index/bm25  (tantivy, ids only, ~10 GB)
+                  /data/corpus/pubmed (framed zstd JSONL shards = doc store, ~25 GB)
+```
+
+Design notes:
+
+- **Doc store = corpus shards.** Each shard is a run of independent zstd frames of 256 records. `lookup.npz` maps pmid to (shard, frame). The index stores no text, which keeps it about 3x smaller than a tantivy doc store.
+- **Citation prior.** `cites.npy` counts how often each PMID appears in the PubMed `ReferenceList`s of the baseline itself. There are no external citation data.
+- **No hard-coded answers.** Nothing in the image maps questions to answers. The dev sets in `data/` are used only for local evaluation and weight tuning.
+
+## Commands
+
+On the Mac, everything that imports torch runs in the container, because the host's GPU guard blocks `torch.mps`.
+
+```bash
+# one-time: corpus + index (network needed; resumable)
+PYTHONPATH=src .venv/bin/python -m spark.ingest --out corpus/pubmed --workers 4
+scripts/build_index.sh                     # BM25 index + lookup + citation counts
+scripts/fetch_models.sh                    # MedCPT + Qwen3.5-4B GGUF into ./models
+
+# image
+docker build -t spark-pubmed:dev .
+docker run --rm --network none spark-pubmed:dev selftest
+
+# runs (no network)
+docker run --rm --network none -v $PWD/indexes:/data/index -v $PWD/corpus:/data/corpus -v $PWD/data:/data/in -v $PWD/runs:/data/out \
+  spark-pubmed:dev task1 --questions /data/in/samples/task1_sample.jsonl --out /data/out/task1.jsonl --team-id TEAM --submission-id run1
+docker run ... spark-pubmed:dev task2 --questions /data/in/questions_t2.jsonl --out /data/out/task2.jsonl
+docker run ... spark-pubmed:dev validate --task 1 --run /data/out/task1.jsonl
+
+# local metrics
+PYTHONPATH=src .venv/bin/python -m spark.evaluate t1 --run runs/task1.jsonl --gold data/samples/task1_sample.jsonl
+```
+
+Unit tests (no torch needed): `PYTHONPATH=src ~/Development/notes/no-gpu/run-cpu-only.sh .venv/bin/python -m pytest -q tests`
+
+## Resources (estimates)
+
+| | CPU | RAM | Disk | Time per question |
+|---|---|---|---|---|
+| Task 1 | 4-8 vCPU | ~6 GB (LLM 3.5 GB + MedCPT 0.5 GB + index mmap) | image ~6 GB + index ~10 GB + corpus ~25 GB | ~10-20 s CPU-only |
+| Task 2 | 4-8 vCPU | ~6 GB | same | ~30-60 s CPU-only |
+
+A GPU is not required. With one, llama.cpp `-ngl` and torch CUDA would cut the LLM time by roughly 10x.
