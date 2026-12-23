@@ -39,7 +39,8 @@ PROMPT = """Request: {q}
 Return JSON with these keys:
 "candidates": up to 3 objects {{"title": exact or best-guess article title, "first_author": surname, "year": number, "journal": short name}}, most likely first;
 "keywords": a short search query (6-12 words) of the key scientific terms, no question words;
-"abstract": two sentences that the target paper's abstract would plausibly contain."""
+"abstract": two sentences that the target paper's abstract would plausibly contain.
+Write the JSON compactly on one line, with no indentation or line breaks."""
 
 
 def question_text(rec: dict) -> str:
