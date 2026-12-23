@@ -276,7 +276,7 @@ def main() -> None:
     ap.add_argument("--index", default=os.environ.get("SPARK_INDEX", "indexes/bm25"))
     ap.add_argument("--corpus", default=os.environ.get("SPARK_CORPUS", "corpus/pubmed"))
     ap.add_argument("--no-llm", action="store_true")
-    ap.add_argument("--team-id", default="TEAM_ID")
+    ap.add_argument("--team-id", default=os.environ.get("SPARK_TEAM_ID", "TEAM_ID"))
     ap.add_argument("--submission-id", default="run1")
     a = ap.parse_args()
     t2 = Task2(Corpus(a.index, a.corpus), use_llm=not a.no_llm)

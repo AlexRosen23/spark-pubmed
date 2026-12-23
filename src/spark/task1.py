@@ -211,7 +211,7 @@ def main() -> None:
     ap.add_argument("--corpus", default=os.environ.get("SPARK_CORPUS", "corpus/pubmed"))
     ap.add_argument("--no-llm", action="store_true")
     ap.add_argument("--hints-cache", default="", help="jsonl cache of LLM hints keyed by question")
-    ap.add_argument("--team-id", default="TEAM_ID")
+    ap.add_argument("--team-id", default=os.environ.get("SPARK_TEAM_ID", "TEAM_ID"))
     ap.add_argument("--submission-id", default="run1")
     ap.add_argument("--debug", default="", help="write per-question features here")
     a = ap.parse_args()
