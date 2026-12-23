@@ -134,7 +134,19 @@ class Task2:
         if not head:
             return []
         s = self.ce.score(q, [d.text[:2000] for d in head])
-        ranked = sorted(zip(head, s), key=lambda x: -x[1])
+        want_review = bool(re.search(r"\b(review|meta-analys\w*|guideline|consensus)\b", q, re.I))
+        adj = []
+        for d, x in zip(head, s):
+            pts = " ".join(d.pubtypes).lower()
+            v = float(x)
+            # guidelines: cite primary publications rather than reviews when available; prefer recent evidence
+            if ("review" in pts) and not want_review and "systematic" not in pts and "meta-analysis" not in pts:
+                v -= 0.7
+            if re.search(r"comment|editorial|letter|erratum|news", pts):
+                v -= 2.0
+            v += 0.03 * max(-10, min(10, (d.year or 2015) - 2015))
+            adj.append((d, v))
+        ranked = sorted(adj, key=lambda x: -x[1])
         return ranked[: self.n_docs]
 
     # ---------- evidence ----------

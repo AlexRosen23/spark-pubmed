@@ -36,8 +36,9 @@ class LLM:
             port = _free_port()
             threads = threads or int(os.environ.get("SPARK_LLM_THREADS", str(max(2, (os.cpu_count() or 4) - 1))))
             cmd = [binary, "-m", model, "-c", str(ctx), "--host", "127.0.0.1", "--port", str(port),
-                   "-t", str(threads), "-ngl", "0", "--jinja", "-np", "1", "--no-webui"]
-            self.proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                   "-t", str(threads), "-ngl", "0", "--jinja", "-np", "1", "--no-webui", "--reasoning", "off"]
+            log = open(os.environ.get("SPARK_LLM_LOG", "/tmp/llama-server.log"), "w")
+            self.proc = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT)
             atexit.register(self.close)
             self.url = f"http://127.0.0.1:{port}"
         self._wait()
