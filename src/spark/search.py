@@ -85,7 +85,7 @@ class DocStore:
             fh.seek(int(offs[fi]))
             raw = self.dctx.decompress(fh.read(end - int(offs[fi])))
         recs = {}
-        for line in raw.decode("utf-8").splitlines():
+        for line in raw.decode("utf-8").split("\n"):
             if line.strip():
                 r = json.loads(line)
                 recs[int(r["pmid"])] = r

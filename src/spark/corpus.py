@@ -47,4 +47,4 @@ def iter_frames(path: str):
             end = offs[i + 1] if i + 1 < len(offs) else size
             fh.seek(int(o))
             raw = dctx.decompress(fh.read(int(end - o)))
-            yield i, [json.loads(l) for l in raw.decode("utf-8").splitlines() if l.strip()]
+            yield i, [json.loads(l) for l in raw.decode("utf-8").split("\n") if l.strip()]

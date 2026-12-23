@@ -97,3 +97,11 @@ def test_samples_present():
     root = os.path.dirname(os.path.dirname(__file__))
     lines = open(os.path.join(root, "data/samples/task1_sample.jsonl")).read().splitlines()
     assert len(lines) == 6
+
+
+def test_unicode_line_separator_in_text(tmp_path):
+    p = str(tmp_path / "u.jsonl.zst")
+    rec = dict(RECS[0], abstract="before\u2028after\x85end")
+    write_framed(iter([rec, RECS[1]]), p)
+    (_, recs), = list(iter_frames(p))
+    assert len(recs) == 2 and recs[0]["abstract"] == "before\u2028after\x85end"
