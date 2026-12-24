@@ -27,3 +27,18 @@ The NIH page says the initial submission does not require the executable image, 
 3. **Team ID.** The submission `team_id` value is assigned or shown on the platform after the challenge starts. Until then runs use `TEAM_ID`.
 4. **Hardware disclosure.** CPU-only figures are in README → Resources.
 5. Two official PDFs (*Task 2 Description and Evaluation*, *Challenge FAQ*) could not be saved automatically, because Chrome blocked the repeated downloads. Alex can drop them into `docs/official/`. The guidelines and both sample files are saved and were used.
+
+## Build and local scores (2026-12-24)
+- Corpus: all 1,306 baseline files ingested (39.2M PMIDs, 19 GB of framed zstd shards). BM25 index 12 GB, plus `lookup.npz` and in-corpus citation counts (`cites.npy`). On disk in `~/Development/spark-pubmed-data`, because OrbStack cannot bind-mount anything under `~/Desktop`.
+- Image `spark-pubmed:dev`: 4.8 GB content, with MedCPT models and the Qwen3.5-4B GGUF bundled. **The offline self-test (`--network none`) PASSED.**
+- Task 1 MRR@5 (`scripts/eval_dev.sh`, cached LLM hints):
+
+| version | 6 official samples | 40 landmark dev q | notes |
+|---|---|---|---|
+| v1 | 0.000 | 0.707 | cross-encoder dominated; the gold was often never retrieved |
+| v2 | 0.083 | 0.763 | sigmoid CE, citation-prior channel, impact/meta-title penalty |
+| v3 | 0.375 | 0.883 | + rare-term AND channels sorted by citations |
+
+  The landmark set leans toward famous papers. `data/dev/task1_synth.jsonl` has 120 LLM-written questions over four citation tiers (500+, 100-500, 20-100, <20) as a fairer check.
+- Task 2 on the 6 official samples (v1): 0 format errors, mean 57 words; gold-citation recall 0.17. Each sample lists only 2 gold PMIDs, so recall against them is only a rough proxy for nugget recall. v3 adds a stronger recency prior, since the sample gold references are mostly 2019-2026.
+- Speed under the current machine load (~70 load average, 6 LLM threads): LLM hints ~40 s, Task 1 ~30-60 s per question, Task 2 ~45 s per question. 1,000 questions per task fits easily in the 01-18 → 01-31 window.
