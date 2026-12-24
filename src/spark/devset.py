@@ -44,7 +44,7 @@ def sample_t1(c: Corpus, out: str, n: int, seed: int = 11) -> None:
     cites = np.asarray(c.cites) if c.cites is not None else None
     picks = []
     if cites is not None:
-        for lo, hi, k in ((500, 10**9, n // 3), (100, 500, n // 3), (20, 100, n - 2 * (n // 3))):
+        for lo, hi, k in ((500, 10**9, n // 4), (100, 500, n // 4), (20, 100, n // 4), (0, 20, n - 3 * (n // 4))):
             ids = np.nonzero((cites >= lo) & (cites < hi))[0]
             rng.shuffle(ids := list(ids))
             got = 0
