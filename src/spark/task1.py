@@ -112,6 +112,10 @@ DEFAULT_W = {
     "rare": 4.0,        # 1/rank in the rare-term most-cited channels
     "meta_pen": 3.0,    # "Nobel prize / lessons / guideline / regulatory" titles when the request names a paper by its impact
 }
+# Requests that don't ask for a landmark/first/impact paper describe the finding itself, so the cross-encoder
+# is the best judge there. Cross-checked 12-24: samples 0.375 -> 0.375, landmarks 0.883 -> 0.900,
+# synthetic (108 q, four citation tiers) 0.865 -> 0.910.
+PLAIN_W = {"ce": 2.4}
 
 
 class Task1:
@@ -123,6 +127,7 @@ class Task1:
         self.ce_top = ce_top
         self.wide_k, self.wide_take, self.wide_force = 1000, 60, 10
         self.w = dict(DEFAULT_W, **(weights or {}))
+        self.w_plain = dict(PLAIN_W)
         self.llm = None
         if use_llm:
             from .llm import LLM
@@ -216,7 +221,7 @@ class Task1:
         trial_q = bool(TRIAL.search(q))
         impact_q = bool(IMPACT.search(q))
         review_q = bool(REVIEW_Q.search(q))
-        w = self.w
+        w = self.w if landmark else dict(self.w, **self.w_plain)
         # priority signal: among the 10 best cross-encoder matches, earlier papers rank higher for "first" requests
         top10 = sorted(zip(hd, ce), key=lambda x: -x[1])[:10]
         years = sorted({d.year for d, _ in top10 if d.year})
