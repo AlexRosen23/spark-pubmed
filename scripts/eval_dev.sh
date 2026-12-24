@@ -10,7 +10,7 @@ cd /work
 export SPARK_LLM_LOG=$O/llama-server.log
 py() { /opt/venv/bin/python -m "$@"; }
 if [ "$WHAT" != t2 ]; then
-  for set in samples/task1_sample dev/task1_landmarks; do
+  for set in ${T1_SETS:-samples/task1_sample dev/task1_landmarks}; do
     n=$(basename "$set")
     s=$(date +%s)
     py spark.task1 --questions "data/$set.jsonl" --out "$O/$n.run.jsonl" --debug "$O/$n.debug.jsonl" \
