@@ -18,6 +18,7 @@ docker run --rm --network none \
   -e SPARK_TORCH_THREADS="${SPARK_TORCH_THREADS:-4}" \
   -e SPARK_TEAM_ID="${SPARK_TEAM_ID:-TEAM_ID}" \
   ${SPARK_DEV_SRC:+-e PYTHONPATH=/work/src} \
+  ${HINTS:+-e HINTS="$HINTS"} ${T1_ARGS:+-e T1_ARGS="$T1_ARGS"} \
   -v "$D/indexes:/data/index:ro" \
   -v "$D/corpus:/data/corpus:ro" \
   -v "$D/work:/work" \

@@ -132,3 +132,10 @@ def test_readonly_index_opens(tmp_path):
     finally:
         for p in [idx, *idx.rglob("*")]:
             os.chmod(p, 0o755 if p.is_dir() else 0o644)
+
+
+def test_rare_terms_and_cited_and_query(tmp_path):
+    c = _corpus(tmp_path)
+    rare = c.rare_terms("Which paper won the Nobel prize for telomerase in Tetrahymena?", 3)
+    assert rare and all(t not in ("nobel", "prize", "paper") for _, t in rare)
+    assert c.all_terms_by_cites(["tetrahymena", "extracts"], k=5) == [100]

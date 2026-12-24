@@ -144,7 +144,7 @@ class Task2:
                 v -= 0.7
             if re.search(r"comment|editorial|letter|erratum|news", pts):
                 v -= 2.0
-            v += 0.03 * max(-10, min(10, (d.year or 2015) - 2015))
+            v += 0.08 * max(-8, min(8, (d.year or 2015) - 2018))  # sample gold refs are mostly 2019-2026
             adj.append((d, v))
         ranked = sorted(adj, key=lambda x: -x[1])
         return ranked[: self.n_docs]

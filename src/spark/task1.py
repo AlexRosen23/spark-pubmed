@@ -24,6 +24,11 @@ from difflib import SequenceMatcher
 from .search import Corpus, Doc, clean_query
 
 LANDMARK = re.compile(r"\b(landmark|seminal|first|original|discover\w*|introduc\w*|pioneer\w*|nobel|initial|earliest|founding)\b", re.I)
+# questions that identify a paper by its consequences ("led the FDA to approve", "resulted in the Nobel Prize")
+IMPACT = re.compile(r"\b(led|lead|leading|resulted|result in|caused|prompted|basis for|influenced|changed?|award\w*|nobel|prize|approv\w*)\b", re.I)
+# titles of papers *about* a paper or its impact rather than the paper itself
+META_TITLE = re.compile(r"\b(nobel|prize|lessons?|perspective|guidelines?|recommendations?|regulatory|reflections?|commentary|"
+                        r"history|historical|controvers\w*|approval|debate|viewpoint|editorial|update|implications|story|tribute)\b", re.I)
 TRIAL = re.compile(r"\b(trial|randomi[sz]ed|phase (i|ii|iii|1|2|3)|fda|approv\w*)\b", re.I)
 REVIEW_Q = re.compile(r"\b(review|meta-analys\w*|systematic|guideline|consensus|overview)\b", re.I)
 SINCE = re.compile(r"\b(?:since|after)\s+((?:19|20)\d\d)\b", re.I)
@@ -41,6 +46,28 @@ Return JSON with these keys:
 "keywords": a short search query (6-12 words) of the key scientific terms, no question words;
 "abstract": two sentences that the target paper's abstract would plausibly contain.
 Write the JSON compactly on one line, with no indentation or line breaks."""
+
+
+def _in_years(d: Doc, yr: tuple[int, int] | None) -> bool:
+    return not yr or not d.year or yr[0] <= d.year <= yr[1]
+
+
+def normalize_hints(h: dict) -> dict:
+    """Pull keys the model mis-nested inside "candidates" back to the top level; keep only title-bearing guesses."""
+    h = dict(h or {})
+    cands = h.get("candidates") if isinstance(h.get("candidates"), list) else []
+    good = []
+    for c in cands:
+        if not isinstance(c, dict):
+            continue
+        for key in ("keywords", "abstract"):
+            if key in c and not isinstance(h.get(key), str) and isinstance(c[key], str):
+                h[key] = c[key]
+        if c.get("title"):
+            if not any(title_match(str(c["title"]), str(g["title"])) > 0.95 for g in good):
+                good.append(c)
+    h["candidates"] = good
+    return h
 
 
 def question_text(rec: dict) -> str:
@@ -70,7 +97,8 @@ def title_match(a: str, b: str) -> float:
 
 
 DEFAULT_W = {
-    "ce": 1.0,          # MedCPT cross-encoder logit
+    "ce": 0.3,          # MedCPT cross-encoder logit (raw; saturates ~16 for any on-topic paper)
+    "ce_sig": 5.0,      # sigmoid(ce / 3): on-topic vs off-topic without letting CE swamp identity signals
     "rrf": 60.0,        # fused BM25 evidence (rrf ~ 0.0-0.08)
     "guess": 6.0,       # best title match to an LLM-guessed record
     "author": 1.5,      # guessed first author appears among authors
@@ -81,6 +109,8 @@ DEFAULT_W = {
     "trial": 1.0,       # trial publication type when the request is about a trial/approval
     "noabs_pen": 0.5,
     "early": 0.5,       # earliest among the strongest CE matches, for first/landmark requests
+    "rare": 4.0,        # 1/rank in the rare-term most-cited channels
+    "meta_pen": 3.0,    # "Nobel prize / lessons / guideline / regulatory" titles when the request names a paper by its impact
 }
 
 
@@ -91,6 +121,7 @@ class Task1:
         self.c = corpus
         self.ce = CrossEncoder()
         self.ce_top = ce_top
+        self.wide_k, self.wide_take, self.wide_force = 1000, 60, 10
         self.w = dict(DEFAULT_W, **(weights or {}))
         self.llm = None
         if use_llm:
@@ -105,7 +136,7 @@ class Task1:
 
         try:
             out = parse_json(self.llm.chat(SYSTEM, PROMPT.format(q=q), max_tokens=400, json_mode=True)) or {}
-            return out if isinstance(out, dict) else {}
+            return normalize_hints(out if isinstance(out, dict) else {})
         except Exception as e:  # noqa: BLE001
             print(f"llm error: {e}", file=sys.stderr)
             return {}
@@ -118,7 +149,7 @@ class Task1:
         m = BEFORE.search(q)
         if m:
             yr = (1900, int(m.group(1)) - 1)
-        lists, weights = [], []
+        lists, weights, force = [], [], []
         lists.append(self.c.bm25(clean_query(q), 200, year_range=yr)); weights.append(1.0)
         lists.append(self.c.bm25(clean_query(q), 100, fields=["title"], year_range=yr)); weights.append(0.5)
         kw = hints.get("keywords") if isinstance(hints.get("keywords"), str) else ""
@@ -127,7 +158,29 @@ class Task1:
         ab = hints.get("abstract") if isinstance(hints.get("abstract"), str) else ""
         if ab:
             lists.append(self.c.bm25(ab, 100, fields=["title", "abstract"], year_range=yr)); weights.append(0.7)
-        guesses = [g for g in (hints.get("candidates") or []) if isinstance(g, dict) and g.get("title")]
+        # citation-prior channel: a wide BM25 pull re-sorted by bm25 * (1 + 0.15 log1p(cites)); finds the
+        # heavily cited primary paper when the question describes its context rather than its content
+        for text in [clean_query(q)] + ([kw] if kw else []):
+            wide = self.c.bm25(text, self.wide_k, year_range=yr, hydrate=False)
+            wide.sort(key=lambda d: -d.bm25 * (1 + 0.15 * math.log1p(self.c.citations(d.pmid))))
+            top = [self.c.get(d.pmid) or d for d in wide[: self.wide_take]]
+            lists.append(top); weights.append(1.0)
+            force += [d.pmid for d in top[: self.wide_force]]
+        # rare-term channels: papers containing all of the 3 / 2 / 1 rarest request terms, most-cited first.
+        # Known-item requests name the paper by a few specific entities; among papers sharing them the
+        # target is usually the most cited (35/45 dev golds found, most at rank 1).
+        self._rare = {}
+        rare = [t for _, t in self.c.rare_terms(q, 3)]
+        for n in (3, 2, 1):
+            if len(rare) < n:
+                continue
+            pms = self.c.all_terms_by_cites(rare[:n], k=self.wide_take)
+            top = [d for d in (self.c.get(p) for p in pms) if d is not None and _in_years(d, yr)]
+            lists.append(top); weights.append(1.5)
+            force += [d.pmid for d in top[: self.wide_force]]
+            for r, d in enumerate(top):
+                self._rare[d.pmid] = max(self._rare.get(d.pmid, 0.0), 1.0 / (r + 1))
+        guesses = normalize_hints(hints).get("candidates") or []
         for gi, g in enumerate(guesses[:3]):
             text = str(g.get("title"))
             au = str(g.get("first_author") or "")
@@ -140,6 +193,7 @@ class Task1:
         for li in lists:
             for d in li:
                 docs.setdefault(d.pmid, d)
+        self._force = force
         return docs, fused, guesses
 
     def rank(self, q: str, hints: dict | None = None, k: int | None = None) -> list[tuple[int, float, dict]]:
@@ -148,15 +202,19 @@ class Task1:
         if not docs:
             return []
         head = sorted(fused, key=fused.get, reverse=True)[: max(self.ce_top, 10)]
-        # always let guessed-title matches into the head
+        # always let the citation-prior channel's best and guessed-title matches into the head
+        for p in getattr(self, "_force", []):
+            if p in docs and p not in head:
+                head.append(p)
         for g in guesses:
             best = max(docs.values(), key=lambda d: title_match(str(g.get("title")), d.title))
             if best.pmid not in head:
                 head.append(best.pmid)
         hd = [docs[p] for p in head]
         ce = self.ce.score(q, [d.text[:2000] for d in hd])
-        landmark = bool(LANDMARK.search(q))
+        landmark = bool(LANDMARK.search(q) or IMPACT.search(q))
         trial_q = bool(TRIAL.search(q))
+        impact_q = bool(IMPACT.search(q))
         review_q = bool(REVIEW_Q.search(q))
         w = self.w
         # priority signal: among the 10 best cross-encoder matches, earlier papers rank higher for "first" requests
@@ -167,7 +225,7 @@ class Task1:
         scored = []
         for d, s in zip(hd, ce):
             pts = " ".join(d.pubtypes).lower()
-            f = {"ce": float(s), "rrf": fused.get(d.pmid, 0.0)}
+            f = {"ce": float(s), "ce_sig": 1.0 / (1.0 + math.exp(-float(s) / 3.0)), "rrf": fused.get(d.pmid, 0.0)}
             gm = au = yr = 0.0
             for g in guesses:
                 tm = title_match(str(g.get("title")), d.title)
@@ -186,6 +244,8 @@ class Task1:
             f["notes_pen"] = -1.0 if re.search(r"comment|erratum|published erratum|letter|news|editorial|retraction", pts) else 0.0
             f["trial"] = 1.0 if (trial_q and "trial" in pts) else 0.0
             f["noabs_pen"] = -1.0 if not d.abstract else 0.0
+            f["rare"] = getattr(self, "_rare", {}).get(d.pmid, 0.0)
+            f["meta_pen"] = -1.0 if (impact_q and not review_q and META_TITLE.search(d.title or "")) else 0.0
             f["early"] = (1.0 - early_rank.get(d.year, 9) / max(1, len(years))) if (landmark and d.pmid in top10_ids) else 0.0
             score = sum(w[k_] * v for k_, v in f.items())
             scored.append((d.pmid, score, f))

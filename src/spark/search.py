@@ -27,6 +27,15 @@ META = set(
 )
 
 
+# Context words that describe how a paper is known (prize, agency, guideline) rather than what it reports.
+CONTEXT = set(
+    """nobel prize award awarded american association society college fda approve approved approval accelerated
+    pathway agency guideline guidelines recommendation recommendations change changed caused led lead leading
+    resulted result concept mechanistic potential exploit demonstrated showed shown described describe introduced
+    identified identify proposed version large fraction patients adults humans human""".split()
+)
+
+
 def clean_query(q: str, keep_meta: bool = False) -> str:
     toks = _TOKEN.findall(q)
     if not keep_meta:
@@ -127,6 +136,32 @@ class Corpus:
     @property
     def num_docs(self) -> int:
         return self.searcher.num_docs
+
+    def doc_freq(self, term: str, fields=("title", "abstract", "mesh")) -> int:
+        q = self.index.parse_query_lenient(term, list(fields))[0]
+        return int(self.searcher.search(q, 1, count=True).count)
+
+    def rare_terms(self, text: str, max_terms: int = 3) -> list[tuple[int, str]]:
+        """Content terms of a request, rarest first (document frequency over title/abstract/mesh)."""
+        terms = []
+        for w in _TOKEN.findall(text.lower().replace("'s", "")):
+            w = w.strip("-'")
+            if len(w) > 2 and w.replace("-", "").isalnum() and w not in META and w not in CONTEXT and w not in terms:
+                terms.append(w)
+        dfs = sorted((self.doc_freq(t), t) for t in terms)
+        return [x for x in dfs if x[0] > 0][: max(max_terms, 0) or None]
+
+    def all_terms_by_cites(self, terms: list[str], k: int = 60, pool: int = 2000,
+                           fields=("title", "abstract", "mesh")) -> list[int]:
+        """Papers containing every term (stemmed), most-cited first."""
+        if not terms:
+            return []
+        q = tantivy.Query.boolean_query(
+            [(tantivy.Occur.Must, self.index.parse_query_lenient(t, list(fields))[0]) for t in terms])
+        res = self.searcher.search(q, pool)
+        pms = list(dict.fromkeys(int(self.searcher.doc(a).to_dict()["pmid"][0]) for _, a in res.hits))
+        pms.sort(key=lambda p: -self.citations(p))
+        return pms[:k]
 
     def citations(self, pmid: int) -> int:
         if self.cites is None or pmid >= len(self.cites):
