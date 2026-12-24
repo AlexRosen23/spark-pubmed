@@ -72,6 +72,19 @@ PYTHONPATH=src .venv/bin/python -m spark.evaluate t1 --run runs/task1.jsonl --go
 
 Unit tests (no torch needed): `PYTHONPATH=src ~/Development/notes/no-gpu/run-cpu-only.sh .venv/bin/python -m pytest -q tests`
 
+## Data not in this repository
+
+The repository holds code, tests and dev questions written for this project. These stay local and are ignored by git:
+
+- `corpus/`, `indexes/`: the SPARK PubMed corpus and the indexes built from it. Registered teams get the corpus from the NIDDK challenge platform.
+- `data/samples/`: the official sample questions from the challenge platform. Put `task1_sample.jsonl` and `task2_sample_gold.jsonl` there to run the eval scripts.
+- `docs/official/`: the challenge's description, guideline and FAQ PDFs, also from the platform.
+- `data/dev/task1_synth_seed.jsonl`: sampled corpus records with abstracts. Rebuild it with `python -m spark.devset sample-t1`.
+
+## Licence
+
+MIT: see `LICENSE`. Models and libraries keep their own licences, listed in the table above.
+
 ## Resources (estimates)
 
 | | CPU | RAM | Disk | Time per question |

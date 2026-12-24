@@ -26,7 +26,7 @@ The NIH page says the initial submission does not require the executable image, 
 2. **GitHub repo link.** The rules want a GitHub/Docker repo link for reproduction. The repo `AlexRosen23/spark-pubmed` is **private**. Before 01-15, Alex decides between making it public and sharing it with the organizers on request. Making a repo public needs his OK.
 3. **Team ID.** The submission `team_id` value is assigned or shown on the platform after the challenge starts. Until then runs use `TEAM_ID`.
 4. **Hardware disclosure.** CPU-only figures are in README → Resources.
-5. Two official PDFs (*Task 2 Description and Evaluation*, *Challenge FAQ*) could not be saved automatically, because Chrome blocked the repeated downloads. Alex can drop them into `docs/official/`. The guidelines and both sample files are saved and were used.
+5. Two official PDFs (*Task 2 Description and Evaluation*, *Challenge FAQ*) could not be saved automatically, because Chrome blocked the repeated downloads. Alex can drop them into `docs/official/` (local only, ignored by git). The guidelines and both sample files are saved and were used.
 
 ## Build and local scores (2026-12-24)
 - Corpus: all 1,306 baseline files ingested (39.2M PMIDs, 19 GB of framed zstd shards). BM25 index 12 GB, plus `lookup.npz` and in-corpus citation counts (`cites.npy`). On disk in `~/Development/spark-pubmed-data`, because OrbStack cannot bind-mount anything under `~/Desktop`.
