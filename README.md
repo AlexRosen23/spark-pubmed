@@ -70,7 +70,7 @@ docker run ... spark-pubmed:dev validate --task 1 --run /data/out/task1.jsonl
 PYTHONPATH=src .venv/bin/python -m spark.evaluate t1 --run runs/task1.jsonl --gold data/samples/task1_sample.jsonl
 ```
 
-Unit tests (no torch needed): `PYTHONPATH=src ~/Development/notes/no-gpu/run-cpu-only.sh .venv/bin/python -m pytest -q tests`
+Unit tests (no torch needed): `scripts/test` (uv, Python 3.12; installs only pytest, tantivy, zstandard, numpy)
 
 ## Data not in this repository
 
