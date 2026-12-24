@@ -25,6 +25,7 @@ ENV PATH=/opt/venv/bin:$PATH \
     SPARK_MODELS=/app/models \
     SPARK_LLM_MODEL=/app/models/llm/Qwen3.5-4B-Q4_K_M.gguf \
     SPARK_LLAMA_SERVER=/app/llama-server \
+    LD_LIBRARY_PATH=/app \
     SPARK_INDEX=/data/index/bm25 \
     SPARK_CORPUS=/data/corpus/pubmed \
     SPARK_TASK=${TASK} \

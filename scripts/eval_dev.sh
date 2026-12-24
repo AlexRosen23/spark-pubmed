@@ -6,6 +6,7 @@ set -u
 TAG=${1:-dev}; WHAT=${2:-all}
 O=/work/runs/eval-$TAG; mkdir -p "$O"
 cd /work
+export SPARK_LLM_LOG=$O/llama-server.log
 py() { /opt/venv/bin/python -m "$@"; }
 if [ "$WHAT" != t2 ]; then
   for set in samples/task1_sample dev/task1_landmarks; do

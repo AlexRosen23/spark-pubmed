@@ -38,7 +38,10 @@ class LLM:
             cmd = [binary, "-m", model, "-c", str(ctx), "--host", "127.0.0.1", "--port", str(port),
                    "-t", str(threads), "-ngl", "0", "--jinja", "-np", "1", "--no-webui", "--reasoning", "off"]
             log = open(os.environ.get("SPARK_LLM_LOG", "/tmp/llama-server.log"), "w")
-            self.proc = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT)
+            env = dict(os.environ)  # the llama.cpp image ships its .so files next to the binary
+            libdir = os.path.dirname(os.path.abspath(binary))
+            env["LD_LIBRARY_PATH"] = libdir + (":" + env["LD_LIBRARY_PATH"] if env.get("LD_LIBRARY_PATH") else "")
+            self.proc = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, env=env)
             atexit.register(self.close)
             self.url = f"http://127.0.0.1:{port}"
         self._wait()
@@ -53,7 +56,9 @@ class LLM:
             except Exception:  # noqa: BLE001
                 pass
             if self.proc and self.proc.poll() is not None:
-                raise RuntimeError("llama-server exited during startup")
+                log = os.environ.get("SPARK_LLM_LOG", "/tmp/llama-server.log")
+                tail = open(log, errors="replace").read()[-1500:] if os.path.exists(log) else ""
+                raise RuntimeError(f"llama-server exited during startup (code {self.proc.returncode}):\n{tail}")
             time.sleep(1)
         raise RuntimeError("llama-server did not become healthy")
 
