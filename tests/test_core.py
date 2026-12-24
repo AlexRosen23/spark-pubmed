@@ -113,3 +113,22 @@ def test_bogus_ref_pmids_are_dropped():
     assert _pmid("12345") == 12345
     assert _pmid("2635393000000000") == 0
     assert _pmid("abc") == 0 and _pmid(None) == 0 and _pmid("0") == 0
+
+
+
+def test_readonly_index_opens(tmp_path):
+    import os
+
+    _corpus(tmp_path)
+    idx = tmp_path / "idx"
+    for p in idx.rglob("*"):
+        if p.name.startswith(".tantivy-"):
+            p.unlink()
+    for p in [idx, *idx.rglob("*")]:
+        os.chmod(p, 0o555 if p.is_dir() else 0o444)
+    try:
+        c = Corpus(str(idx), str(tmp_path / "corpus"))
+        assert c.bm25("telomerase", 5)[0].pmid in (100, 200)
+    finally:
+        for p in [idx, *idx.rglob("*")]:
+            os.chmod(p, 0o755 if p.is_dir() else 0o644)

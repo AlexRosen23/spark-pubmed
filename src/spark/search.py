@@ -101,9 +101,23 @@ class DocStore:
         return self._frame(int(self.shard[i]), int(self.frame[i])).get(pmid)
 
 
+def readable_index_dir(index_dir: str) -> str:
+    """tantivy takes a lock file even to read. For a read-only index (a ro mount), read it through a
+    temp folder of symlinks so the lock lands somewhere writable."""
+    if os.access(index_dir, os.W_OK):
+        return index_dir
+    import tempfile
+
+    tmp = tempfile.mkdtemp(prefix="spark-index-")
+    for name in os.listdir(index_dir):
+        if not name.startswith(".tantivy-"):
+            os.symlink(os.path.join(os.path.abspath(index_dir), name), os.path.join(tmp, name))
+    return tmp
+
+
 class Corpus:
     def __init__(self, index_dir: str, corpus_dir: str):
-        self.index = tantivy.Index(schema(), path=index_dir, reuse=True)
+        self.index = tantivy.Index(schema(), path=readable_index_dir(index_dir), reuse=True)
         self.index.reload()
         self.searcher = self.index.searcher()
         self.store = DocStore(corpus_dir, os.path.join(index_dir, "lookup.npz"))
