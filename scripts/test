@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Unit tests in a throwaway uv env with only the CPU-free test deps (no torch/transformers needed).
+#   scripts/test [pytest args]
+set -euo pipefail
+cd "$(dirname "$0")/.."
+exec uv run --no-project --python 3.12 --with pytest --with tantivy==0.27.0 --with zstandard --with numpy \
+  env PYTHONPATH=src python -m pytest -q tests "$@"

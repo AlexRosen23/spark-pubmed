@@ -1,0 +1,10 @@
+.git
+.venv
+corpus
+indexes
+runs
+docs
+**/__pycache__
+models/MedCPT-Query-Encoder/*.bin
+models/MedCPT-Article-Encoder/*.bin
+models/**/.cache

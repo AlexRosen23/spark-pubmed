@@ -150,22 +150,49 @@ def _download(name: str, dest: str) -> None:
             print(f"retry {name}: {e}", file=sys.stderr)
 
 
+FRAME = 256  # records per independent zstd frame (random access unit)
+
+
+def write_framed(records, out: str) -> tuple[int, int]:
+    """Write records as concatenated independent zstd frames + a .frames.npy of frame byte offsets.
+
+    The shard is then both a sequential corpus file and a random-access doc store."""
+    import numpy as np
+
+    cctx = zstd.ZstdCompressor(level=9)
+    offsets: list[int] = []
+    n = with_abs = 0
+    buf: list[bytes] = []
+    with open(out + ".tmp", "wb") as fo:
+        def flush():
+            if buf:
+                offsets.append(fo.tell())
+                fo.write(cctx.compress(b"".join(buf)))
+                buf.clear()
+        for rec in records:
+            buf.append((json.dumps(rec, ensure_ascii=False) + "\n").encode())
+            n += 1
+            with_abs += bool(rec.get("abstract"))
+            if len(buf) >= FRAME:
+                flush()
+        flush()
+    np.save(out + ".frames.tmp.npy", np.asarray(offsets, dtype=np.int64))
+    os.replace(out + ".frames.tmp.npy", out.replace(".jsonl.zst", ".frames.npy"))
+    os.replace(out + ".tmp", out)
+    return n, with_abs
+
+
 def process_file(name: str, out_dir: str) -> tuple[str, int, int]:
     out = os.path.join(out_dir, name.replace(".xml.gz", ".jsonl.zst"))
-    if os.path.exists(out):
+    if os.path.exists(out) and os.path.exists(out.replace(".jsonl.zst", ".frames.npy")):
         return name, -1, 0
     fd, tmp_gz = tempfile.mkstemp(suffix=".xml.gz", dir=out_dir)
     os.close(fd)
     n = with_abs = 0
     try:
         _download(name, tmp_gz)
-        cctx = zstd.ZstdCompressor(level=6)
-        with gzip.open(tmp_gz, "rb") as fh, open(out + ".tmp", "wb") as fo, cctx.stream_writer(fo) as w:
-            for rec in parse_stream(fh):
-                w.write((json.dumps(rec, ensure_ascii=False) + "\n").encode())
-                n += 1
-                with_abs += bool(rec["abstract"])
-        os.replace(out + ".tmp", out)
+        with gzip.open(tmp_gz, "rb") as fh:
+            n, with_abs = write_framed(parse_stream(fh), out)
     finally:
         if os.path.exists(tmp_gz):
             os.remove(tmp_gz)
@@ -180,13 +207,13 @@ def main() -> None:
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
     for f in os.listdir(a.out):  # leftovers from an interrupted run
-        if f.endswith(".tmp") or f.endswith(".xml.gz"):
+        if f.endswith(".tmp") or f.endswith(".xml.gz") or f.endswith(".tmp.npy"):
             os.remove(os.path.join(a.out, f))
     files = list_files()
     if a.files:
         lo, _, hi = a.files.partition("-")
         files = files[int(lo) - 1 : int(hi or lo)]
-    todo = [f for f in files if not os.path.exists(os.path.join(a.out, f.replace(".xml.gz", ".jsonl.zst")))]
+    todo = [f for f in files if not os.path.exists(os.path.join(a.out, f.replace(".xml.gz", ".frames.npy")))]
     print(f"{len(files)} files, {len(todo)} to do", flush=True)
     t0 = time.time()
     done = 0
