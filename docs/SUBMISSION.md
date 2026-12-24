@@ -38,7 +38,9 @@ The NIH page says the initial submission does not require the executable image, 
 | v1 | 0.000 | 0.707 | cross-encoder dominated; the gold was often never retrieved |
 | v2 | 0.083 | 0.763 | sigmoid CE, citation-prior channel, impact/meta-title penalty |
 | v3 | 0.375 | 0.883 | + rare-term AND channels sorted by citations |
+| v3 + CE weighting | 0.375 | 0.900 | cross-encoder weight ×8 when the request isn't for a landmark/first/impact paper (cached features) |
 
   The landmark set leans toward famous papers. `data/dev/task1_synth.jsonl` has 120 LLM-written questions over four citation tiers (500+, 100-500, 20-100, <20) as a fairer check.
+- Synthetic Task 1 set (LLM-written questions from 120 papers in four citation tiers; 108 of them scored, because a Mac reboot stopped the run): v3 MRR 0.865, by tier 500+ 0.861, 100-500 0.958, 20-100 0.878, <20 0.694. With CE weighting: 0.910.
 - Task 2 on the 6 official samples (v1): 0 format errors, mean 57 words; gold-citation recall 0.17. Each sample lists only 2 gold PMIDs, so recall against them is only a rough proxy for nugget recall. v3 adds a stronger recency prior, since the sample gold references are mostly 2019-2026.
 - Speed under the current machine load (~70 load average, 6 LLM threads): LLM hints ~40 s, Task 1 ~30-60 s per question, Task 2 ~45 s per question. 1,000 questions per task fits easily in the 01-18 → 01-31 window.
