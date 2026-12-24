@@ -37,6 +37,18 @@ def schema() -> tantivy.Schema:
     return sb.build()
 
 
+MAX_PMID = 50_000_000  # cites.npy size; real PMIDs are < 4.3e7 (Dec 2026)
+
+
+def _pmid(x) -> int:
+    """A cited PMID as int, or 0 for malformed ReferenceList ids (one shard has 2635393000000000)."""
+    try:
+        v = int(x)
+    except (TypeError, ValueError):
+        return 0
+    return v if 0 < v < MAX_PMID else 0
+
+
 def to_doc(r: dict) -> tantivy.Document:
     return tantivy.Document(
         pmid=int(r["pmid"]),
@@ -74,7 +86,7 @@ def build_bm25(corpus: str, index_dir: str, heap_gb: float, threads: int, commit
             for r in recs:
                 pm = int(r["pmid"])
                 lk.append((pm, fno))
-                refs.update(set(int(x) for x in (r.get("refs") or [])))
+                refs.update({v for v in (_pmid(x) for x in (r.get("refs") or [])) if v})
                 if r.get("title") or r.get("abstract"):
                     w.add_document(to_doc(r))
                     n += 1

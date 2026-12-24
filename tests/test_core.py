@@ -105,3 +105,11 @@ def test_unicode_line_separator_in_text(tmp_path):
     write_framed(iter([rec, RECS[1]]), p)
     (_, recs), = list(iter_frames(p))
     assert len(recs) == 2 and recs[0]["abstract"] == "before\u2028after\x85end"
+
+
+def test_bogus_ref_pmids_are_dropped():
+    from spark.index_build import _pmid
+
+    assert _pmid("12345") == 12345
+    assert _pmid("2635393000000000") == 0
+    assert _pmid("abc") == 0 and _pmid(None) == 0 and _pmid("0") == 0
