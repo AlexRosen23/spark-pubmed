@@ -17,4 +17,7 @@ cb63d0cbbf45160dc9cd786a257759593b798ae0c72957011016dbc3972df4e4  models/MedCPT-
 217002fa8008ef4fc6d548353a3aebef055a96e6ff8e0e2c0953ef8254a89c14  models/llm/Qwen3.5-4B-Q4_K_M.gguf
 ```
 
-The image ID, and hashes of the index and corpus manifests, are added when the 01-15 package is frozen.
+## Image
+`spark-pubmed:dev`, built 2026-12-26 from `main` at `ead78d5`: `sha256:9bea63982999f4cb7a103e84b371bad39d91635815a24fbef05ce43f0f4bebb8` (9,423,715,204 bytes). The 8 model hashes above were recomputed inside this image (`sha256sum` under `/app/models`) and all match.
+
+The tarball hash, and hashes of the index and corpus manifests, are added when the 01-15 package is frozen.
