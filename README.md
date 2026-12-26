@@ -89,7 +89,7 @@ MIT: see `LICENSE`. Models and libraries keep their own licences, listed in the 
 
 | | CPU | RAM | Disk | Time per question |
 |---|---|---|---|---|
-| Task 1 | 4-8 vCPU | ~6 GB (LLM 3.0 GB + MedCPT 0.4 GB + index mmap; estimate) | image (size pending rebuild) + index 12 GB + corpus 19 GB | 30-60 s measured on a loaded Mac (load average ~20-70) |
+| Task 1 | 4-8 vCPU | ~6 GB (LLM 3.0 GB + MedCPT 0.4 GB + index mmap; estimate) | image 9.4 GB + index 12 GB + corpus 19 GB | 30-60 s measured on a loaded Mac (load average ~20-70) |
 | Task 2 | 4-8 vCPU | ~6 GB (estimate) | same | 44-51 s per question measured on the same machine (278 s for the 6 samples) |
 
 A GPU is not required. With one, llama.cpp `-ngl` and torch CUDA would cut the LLM time; that path is not tested.

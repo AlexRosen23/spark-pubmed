@@ -61,6 +61,7 @@ The NIH page says the initial submission does not require the executable image, 
 | keyword query's score (adopted) | 0.333 | 0.106 |
 
   Both rows match the earlier separate runs exactly, so the runs are deterministic (temperature 0, seed 7). The keyword merge is the default from 2026-12-26 (`--merge`, env `SPARK_T2_MERGE`).
+- **Image rebuilt 2026-12-26** from `main` `ead78d5` (bi-encoders removed, keyword merge): 9.4 GB, down from 11.1 GB. Offline self-test PASSED. Task 2 on the 6 samples, scored the same way as the 12-24 image: 0 format errors (same), mean 64 words (was 53), gold-citation recall 0.167 (same), citation precision 0.067 (same).
 - Speed under the current machine load (~70 load average, 6 LLM threads): LLM hints ~40 s, Task 1 ~30-60 s per question, Task 2 ~45 s per question. 1,000 questions per task fits easily in the 01-18 → 01-31 window.
 - Image rebuilt 12-24 afternoon (`spark-pubmed:dev`, 11.1 GB, all current code). Offline self-test (`--network none`) PASSED in 77 s with the LLM on. Task 2 on the 6 samples with the baked image: 0 format errors, mean 53 words, gold-citation recall 0.167. A PMID cited twice with different excerpts gets two reference numbers, as the official guidelines require (example 6, "Repeated Citations with Different Excerpts").
 
@@ -70,9 +71,9 @@ Submit only when every row is ✅. Rows marked ⏳ cannot pass before the portal
 | # | Check | How | Status |
 |---|---|---|---|
 | 1 | Unit tests pass | `scripts/test` | ✅ 2026-12-25, 14 passed |
-| 2 | **Offline container check:** image built from `main` HEAD runs both tasks with all networking off and passes its self-test | `docker build -t spark-pubmed:dev .` then `docker run --rm --network none -v <index>:/data/index:ro -v <corpus>:/data/corpus:ro spark-pubmed:dev selftest` | ⏳ pending rebuild from `main` (last PASS 2026-12-24, previous image) |
-| 3 | Dev evals logged, 0 Task 2 format errors | `scripts/eval_dev.sh` (via `docker_task.sh`) | ✅ 2026-12-24 (Task 1 tables above; Task 2: 0 format errors on the 6 samples, baked image) |
-| 4 | System description, AI-use statement and hashes match the code and the image | `docs/SYSTEM_DESCRIPTION.md`, `docs/HASHES.md` | ⏳ pending the new image ID in `docs/HASHES.md` |
+| 2 | **Offline container check:** image built from `main` HEAD runs both tasks with all networking off and passes its self-test | `docker build -t spark-pubmed:dev .` then `docker run --rm --network none -v <index>:/data/index:ro -v <corpus>:/data/corpus:ro spark-pubmed:dev selftest` | ✅ 2026-12-26: image `9bea6398…` from `main` `ead78d5`, self-test PASSED in 78 s with the LLM on (rerun after every image rebuild) |
+| 3 | Dev evals logged, 0 Task 2 format errors | `scripts/eval_dev.sh` (via `docker_task.sh`) | ✅ 2026-12-26 (Task 1 tables above; Task 2 on the 6 samples with the baked image: 0 format errors) |
+| 4 | System description, AI-use statement and hashes match the code and the image | `docs/SYSTEM_DESCRIPTION.md`, `docs/HASHES.md` | ✅ 2026-12-26: claims re-checked against the code, data and commit trailers; model hashes match the files in the image |
 | 5 | Public repo clean: gitleaks over all history, no data files, MIT licence | `gitleaks git`, `git log --all --name-only` | ✅ 2026-12-24 |
 | 6 | Portal open: **Submit Solution** enabled | portal, after 2027-01-14 23:00 ET | ⏳ |
 | 7 | `team_id` from the portal set in `SPARK_TEAM_ID` | portal | ⏳ |
