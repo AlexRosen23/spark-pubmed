@@ -44,7 +44,7 @@ The head is reranked with the MedCPT cross-encoder. The final score is a linear 
 The output is the top 5 PMIDs.
 
 ### Task 2 output
-Retrieval pools the top 150 BM25 hits for the question and for the LLM keyword query (a paper both find keeps the question query's score; retracted papers and records without an abstract are dropped). The 80 best by BM25 are reranked with the cross-encoder, adjusted for publication type (a review penalty unless the question asks for reviews, a larger one for comments, editorials, letters and news) and a recency bonus of 0.08 per year around 2018, capped at ±8 years, because the curation guidelines ask for "the most recent, highest-quality evidence". The top 12 papers supply the evidence.
+Retrieval pools the top 150 BM25 hits for the question and for the LLM keyword query (a paper both find is ranked by the keyword query's score; retracted papers and records without an abstract are dropped). The 80 best by BM25 are reranked with the cross-encoder, adjusted for publication type (a review penalty unless the question asks for reviews, a larger one for comments, editorials, letters and news) and a recency bonus of 0.08 per year around 2018, capped at ±8 years, because the curation guidelines ask for "the most recent, highest-quality evidence". The top 12 papers supply the evidence.
 
 Each response has 2–5 sentences of prose, and each sentence cites 1–3 references. Every reference holds a verbatim abstract excerpt and `PMID: n`. A source cited again with a different excerpt gets a new reference number, as the guidelines' example 6 shows. Where the retrieved evidence disagrees, the model is told to say so and attribute each finding. If nothing relevant is retrieved, the response is `"Unanswerable"`.
 

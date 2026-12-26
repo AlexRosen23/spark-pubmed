@@ -52,7 +52,15 @@ The NIH page says the initial submission does not require the executable image, 
 | recency 0.15, no recent channel (info only) | 0.333 | 0.109 |
 | recency 0.15 + recent channel (info only) | 0.333 | 0.100 |
 
-  The recent channel lost on held-out (-0.010) and was removed. Recency 0.15 was set beforehand as information only, and +0.003 on 40 questions is noise, so 0.08 stays. That commit's pool merge let a paper found by both queries keep the keyword query's BM25 score; the submitted code keeps main's merge (the question query's score), so its own held-out figure is pending (measured on the rebuilt image).
+  The recent channel lost on held-out (-0.010) and was removed. Recency 0.15 was set beforehand as information only, and +0.003 on 40 questions is noise, so 0.08 stays.
+- **Pool merge (2026-12-26).** The rebuilt image after that change scored dev 0.250, held-out 0.077. The only code difference from the experiment's baseline was the pool merge: there, a paper both BM25 queries find was ranked by the keyword query's score; main ranked it by the question query's. Same rule, fixed before the run; both merges in one process with the same keywords (`--diag 0.08 --diag-merges q,kw`):
+
+| pool merge | dev (6) | held-out (40) |
+|---|---|---|
+| question query's score (before) | 0.250 | 0.077 |
+| keyword query's score (adopted) | 0.333 | 0.106 |
+
+  Both rows match the earlier separate runs exactly, so the runs are deterministic (temperature 0, seed 7). The keyword merge is the default from 2026-12-26 (`--merge`, env `SPARK_T2_MERGE`).
 - Speed under the current machine load (~70 load average, 6 LLM threads): LLM hints ~40 s, Task 1 ~30-60 s per question, Task 2 ~45 s per question. 1,000 questions per task fits easily in the 01-18 → 01-31 window.
 - Image rebuilt 12-24 afternoon (`spark-pubmed:dev`, 11.1 GB, all current code). Offline self-test (`--network none`) PASSED in 77 s with the LLM on. Task 2 on the 6 samples with the baked image: 0 format errors, mean 53 words, gold-citation recall 0.167. A PMID cited twice with different excerpts gets two reference numbers, as the official guidelines require (example 6, "Repeated Citations with Different Excerpts").
 
