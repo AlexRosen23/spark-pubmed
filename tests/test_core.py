@@ -143,3 +143,64 @@ def test_rare_terms_and_cited_and_query(tmp_path):
     rare = c.rare_terms("Which paper won the Nobel prize for telomerase in Tetrahymena?", 3)
     assert rare and all(t not in ("nobel", "prize", "paper") for _, t in rare)
     assert c.all_terms_by_cites(["tetrahymena", "extracts"], k=5) == [100]
+
+
+def _bare_task2(**kw):
+    from spark.task2 import Task2
+
+    t = Task2.__new__(Task2)  # skip model loading
+    t.n_docs, t.per_doc, t.n_ev, t.min_support, t.unans_ce, t.llm = 12, 2, 12, 0.35, -4.0, None
+    t.rec_w = kw.get("rec_w", 0.08)
+    return t
+
+
+class _ZeroCE:
+    def score(self, q, texts):
+        import numpy as np
+
+        return np.zeros(len(texts))
+
+
+def test_t2_pool_keeps_the_question_query_score_for_shared_papers():
+    from spark.search import Doc
+
+    by_q = [Doc(pmid=i, abstract="x", year=2015, bm25=100.0 - i) for i in range(1, 101)]
+    by_kw = [Doc(pmid=100, abstract="x", year=2015, bm25=1000.0)] + [Doc(pmid=200 + i, abstract="x", year=2015,
+                                                                         bm25=50.0) for i in range(5)]
+
+    class C:
+        def bm25(self, text, k, year_range=None, **_):
+            return by_kw if text == "kw terms" else by_q
+
+    t = _bare_task2(rec_w=0.0)
+    t.c, t.ce = C(), _ZeroCE()
+    got = {d.pmid for d, _ in t.rank("What is known about x?", "kw terms")}
+    # pmid 100 is last by the question query (score 0) and stays out of the head of 80, as on main
+    assert len(got) == 80 and 100 not in got and 1 in got
+
+
+def test_t2_diag_scores_gold_in_the_top_per_set(capsys):
+    from spark.search import Doc
+
+    docs = [Doc(pmid=i, abstract="x", year=2010 + i, bm25=50.0 - i) for i in range(1, 21)]
+
+    class C:
+        def bm25(self, text, k, year_range=None, **_):
+            return docs
+
+    class CE:
+        def score(self, q, texts):
+            import numpy as np
+
+            return np.arange(len(texts), 0, -1, dtype=float)  # keeps BM25 order: pmid 1 best
+
+    from spark.task2 import diag
+
+    t = _bare_task2()
+    t.c, t.ce, t.keywords = C(), CE(), lambda q: ""
+    recs = [{"id": "a", "set": "dev", "q": "Q one?", "gold": [1, 2]},
+            {"id": "b", "set": "heldout", "q": "Q two?", "gold": [1, 20], "exclude": [1]}]
+    diag(t, recs, [0.0])
+    line = capsys.readouterr().out.strip()
+    # dev: both gold in the top 12 -> 1.0; held-out: pmid 1 excluded, pmid 20 ranks last -> 0/2
+    assert line == "DIAG rec_w=0.00  dev: 1.000 (n=1)  heldout: 0.000 (n=1)"

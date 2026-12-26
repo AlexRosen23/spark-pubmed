@@ -94,13 +94,15 @@ def short_cite(d: Doc) -> str:
 
 class Task2:
     def __init__(self, corpus: Corpus, use_llm: bool = True, n_docs: int = 12, per_doc: int = 2, n_ev: int = 12,
-                 min_support: float = 0.35, unans_ce: float = -4.0):
+                 min_support: float = 0.35, unans_ce: float = -4.0, rec_w: float = 0.08):
         from .rerank import CrossEncoder
 
         self.c = corpus
         self.ce = CrossEncoder()
         self.n_docs, self.per_doc, self.n_ev = n_docs, per_doc, n_ev
         self.min_support, self.unans_ce = min_support, unans_ce
+        # per-year recency bonus around 2018 (the curation SOP asks for "the most recent, highest-quality evidence")
+        self.rec_w = rec_w
         self.llm = None
         if use_llm:
             from .llm import LLM
@@ -121,13 +123,17 @@ class Task2:
             return ""
 
     def retrieve(self, q: str, kw: str = "") -> list[tuple[Doc, float]]:
+        return self.rank(q, kw)[: self.n_docs]
+
+    def rank(self, q: str, kw: str = "") -> list[tuple[Doc, float]]:
+        """All cross-encoded candidates, best first (retrieve() keeps the top n_docs)."""
         m = SINCE.search(q)
         yr = (int(m.group(1)), 2100) if m else None
         pool: dict[int, Doc] = {}
         for text, k in ((clean_query(q), 150), (kw, 150)):
             if text:
                 for d in self.c.bm25(text, k, year_range=yr):
-                    pool.setdefault(d.pmid, d)
+                    pool.setdefault(d.pmid, d)  # a paper both queries find keeps the question query's BM25 score
         docs = [d for d in pool.values() if d.abstract and "Retracted Publication" not in d.pubtypes]
         docs.sort(key=lambda d: -d.bm25)
         head = docs[:80]
@@ -144,10 +150,9 @@ class Task2:
                 v -= 0.7
             if re.search(r"comment|editorial|letter|erratum|news", pts):
                 v -= 2.0
-            v += 0.08 * max(-8, min(8, (d.year or 2015) - 2018))  # sample gold refs are mostly 2019-2026
+            v += self.rec_w * max(-8, min(8, (d.year or 2015) - 2018))
             adj.append((d, v))
-        ranked = sorted(adj, key=lambda x: -x[1])
-        return ranked[: self.n_docs]
+        return sorted(adj, key=lambda x: -x[1])
 
     # ---------- evidence ----------
     def evidence(self, q: str, docs: list[tuple[Doc, float]]) -> list[dict]:
@@ -269,6 +274,26 @@ def submission_record(rec: dict, ans: dict, team_id: str, sub_id: str, idx: int)
     return out
 
 
+def diag(t2: Task2, recs: list[dict], rec_ws: list[float]) -> None:
+    """Where the gold PMIDs land in retrieval, per recency weight and per question set ("set" field).
+    Score = gold PMIDs in the top n_docs / min(n_docs, |gold|), averaged over questions. A record's "exclude"
+    PMIDs (a held-out review itself) are removed first. Cross-encoder scores are computed once with no
+    recency bonus; each rec_w is applied afterwards."""
+    items = [(question_text(r), {str(x) for x in r.get("gold", [])}, {str(x) for x in r.get("exclude", [])},
+              r.get("set", "dev")) for r in recs]
+    kws = {q: t2.keywords(q) for q, *_ in items}
+    t2.rec_w = 0.0
+    raw = {q: [(d, v) for d, v in t2.rank(q, kws[q]) if str(d.pmid) not in ex] for q, _, ex, _ in items}
+    for rw in rec_ws:
+        per: dict[str, list[float]] = {}
+        for q, g, _, st in items:
+            ranked = sorted(raw[q], key=lambda x: -(x[1] + rw * max(-8, min(8, (x[0].year or 2015) - 2018))))
+            top = {str(d.pmid) for d, _ in ranked[: t2.n_docs]}
+            per.setdefault(st, []).append(len(g & top) / max(1, min(t2.n_docs, len(g))))
+        line = "  ".join(f"{st}: {sum(v) / len(v):.3f} (n={len(v)})" for st, v in sorted(per.items()))
+        print(f"DIAG rec_w={rw:.2f}  {line}", flush=True)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--questions", required=True)
@@ -278,9 +303,14 @@ def main() -> None:
     ap.add_argument("--no-llm", action="store_true")
     ap.add_argument("--team-id", default=os.environ.get("SPARK_TEAM_ID", "TEAM_ID"))
     ap.add_argument("--submission-id", default="run1")
+    ap.add_argument("--rec-w", type=float, default=float(os.environ.get("SPARK_T2_REC_W", "0.08")))
+    ap.add_argument("--diag", help="retrieval check only: comma-separated recency weights, e.g. 0.08,0.15")
     a = ap.parse_args()
-    t2 = Task2(Corpus(a.index, a.corpus), use_llm=not a.no_llm)
+    t2 = Task2(Corpus(a.index, a.corpus), use_llm=not a.no_llm, rec_w=a.rec_w)
     recs = [json.loads(l) for l in open(a.questions) if l.strip()]
+    if a.diag:
+        diag(t2, recs, [float(x) for x in a.diag.split(",")])
+        return
     t0 = time.time()
     with open(a.out, "w") as fo:
         for i, rec in enumerate(recs, 1):

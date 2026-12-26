@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 PY=${PY:-.venv/bin/python}
 $PY - <<'PYEOF'
 from huggingface_hub import snapshot_download
-for rid in ["ncbi/MedCPT-Cross-Encoder", "ncbi/MedCPT-Query-Encoder", "ncbi/MedCPT-Article-Encoder"]:
+for rid in ["ncbi/MedCPT-Cross-Encoder"]:
     print(snapshot_download(rid, local_dir=f"models/{rid.split('/')[1]}", allow_patterns=["*.json", "*.txt", "*.safetensors"] + (["*.bin"] if "Cross" in rid else [])))
 PYEOF
 mkdir -p models/llm

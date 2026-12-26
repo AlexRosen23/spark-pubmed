@@ -9,9 +9,9 @@ The system runs **fully offline on CPU** inside one Docker image. It uses only o
 
 | Component | Model / tool | Licence |
 |---|---|---|
-| Lexical retrieval | BM25 via [tantivy](https://github.com/quickwit-oss/tantivy) over title, abstract, MeSH/keywords and authors | MIT |
-| Dense scoring + reranking | NCBI MedCPT Cross-Encoder (and Query/Article bi-encoders) | public domain (US Gov) |
-| LLM (query hints, synthesis) | Qwen3.5-4B-Instruct, GGUF Q4_K_M, served by llama.cpp `llama-server` | Apache-2.0 / MIT |
+| Lexical retrieval | BM25 via [tantivy](https://github.com/quickwit-oss/tantivy) over title, abstract, MeSH/keywords, authors and journal | MIT |
+| Reranking | NCBI MedCPT Cross-Encoder | public domain (US Gov) |
+| LLM (query hints, synthesis) | Qwen3.5-4B, GGUF Q4_K_M, served by llama.cpp `llama-server` | Apache-2.0 / MIT |
 | Corpus | SPARK PubMed baseline (`ftp.ncbi.nlm.nih.gov/pubmed/.pubmed-spark/`, 1,306 files) | NLM terms |
 
 ## Architecture
@@ -36,13 +36,13 @@ question ----> | Task 1                                                    |
                |  citation checker: lexical support per (sentence, excerpt),|
                |    unsupported citations/sentences dropped, refs renumbered|
                +------------------------------------------------------------+
-                  /data/index/bm25  (tantivy, ids only, ~10 GB)
-                  /data/corpus/pubmed (framed zstd JSONL shards = doc store, ~25 GB)
+                  /data/index/bm25  (tantivy, ids only, 12 GB)
+                  /data/corpus/pubmed (framed zstd JSONL shards = doc store, 19 GB)
 ```
 
 Design notes:
 
-- **Doc store = corpus shards.** Each shard is a run of independent zstd frames of 256 records. `lookup.npz` maps pmid to (shard, frame). The index stores no text, which keeps it about 3x smaller than a tantivy doc store.
+- **Doc store = corpus shards.** Each shard is a run of independent zstd frames of 256 records. `lookup.npz` maps pmid to (shard, frame). The index stores no text, so the text is kept only once, in the compressed shards.
 - **Citation prior.** `cites.npy` counts how often each PMID appears in the PubMed `ReferenceList`s of the baseline itself. There are no external citation data.
 - **No hard-coded answers.** Nothing in the image maps questions to answers. The dev sets in `data/` are used only for local evaluation and weight tuning.
 
@@ -85,11 +85,11 @@ The repository holds code, tests and dev questions written for this project. The
 
 MIT: see `LICENSE`. Models and libraries keep their own licences, listed in the table above.
 
-## Resources (estimates)
+## Resources
 
 | | CPU | RAM | Disk | Time per question |
 |---|---|---|---|---|
-| Task 1 | 4-8 vCPU | ~6 GB (LLM 3.5 GB + MedCPT 0.5 GB + index mmap) | image ~6 GB + index ~10 GB + corpus ~25 GB | ~10-20 s CPU-only |
-| Task 2 | 4-8 vCPU | ~6 GB | same | ~30-60 s CPU-only |
+| Task 1 | 4-8 vCPU | ~6 GB (LLM 3.0 GB + MedCPT 0.4 GB + index mmap; estimate) | image (size pending rebuild) + index 12 GB + corpus 19 GB | 30-60 s measured on a loaded Mac (load average ~20-70) |
+| Task 2 | 4-8 vCPU | ~6 GB (estimate) | same | 44-51 s per question measured on the same machine (278 s for the 6 samples) |
 
-A GPU is not required. With one, llama.cpp `-ngl` and torch CUDA would cut the LLM time by roughly 10x.
+A GPU is not required. With one, llama.cpp `-ngl` and torch CUDA would cut the LLM time; that path is not tested.
