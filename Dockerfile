@@ -13,8 +13,6 @@ RUN uv venv /opt/venv --python 3.12 \
 FROM base AS app
 # Open-weight models (bundled; no downloads at run time)
 COPY models/MedCPT-Cross-Encoder /app/models/MedCPT-Cross-Encoder
-COPY models/MedCPT-Query-Encoder /app/models/MedCPT-Query-Encoder
-COPY models/MedCPT-Article-Encoder /app/models/MedCPT-Article-Encoder
 COPY models/llm /app/models/llm
 COPY selftest /app/selftest
 COPY src /app/src
