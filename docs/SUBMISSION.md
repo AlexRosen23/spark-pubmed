@@ -23,14 +23,14 @@ The NIH page says the initial submission does not require the executable image, 
 
 ## Blockers / decisions for Alex
 1. **Portal submission opens 01-14 and questions arrive 01-18**, so today the only submittable thing is the system. The build session prepares the 01-15 package (image tarball + description + hashes) and runs the 01-18 questions.
-2. **GitHub repo link.** The rules want a GitHub/Docker repo link for reproduction. The repo `AlexRosen23/spark-pubmed` is **private**. Before 01-15, Alex decides between making it public and sharing it with the organizers on request. Making a repo public needs his OK.
+2. **GitHub repo link: done.** https://github.com/AlexRosen23/spark-pubmed is public (Alex's OK, 2026-12-24), MIT licence. Before it went public, the history was rewritten without the official PDFs, the registrant-only sample questions or the PubMed seed records. Those stay local only.
 3. **Team ID.** The submission `team_id` value is assigned or shown on the platform after the challenge starts. Until then runs use `TEAM_ID`.
 4. **Hardware disclosure.** CPU-only figures are in README → Resources.
 5. Two official PDFs (*Task 2 Description and Evaluation*, *Challenge FAQ*) could not be saved automatically, because Chrome blocked the repeated downloads. Alex can drop them into `docs/official/` (local only, ignored by git). The guidelines and both sample files are saved and were used.
 
 ## Build and local scores (2026-12-24)
 - Corpus: all 1,306 baseline files ingested (39.2M PMIDs, 19 GB of framed zstd shards). BM25 index 12 GB, plus `lookup.npz` and in-corpus citation counts (`cites.npy`). On disk in `~/Development/spark-pubmed-data`, because OrbStack cannot bind-mount anything under `~/Desktop`.
-- Image `spark-pubmed:dev`: 4.8 GB content, with MedCPT models and the Qwen3.5-4B GGUF bundled. **The offline self-test (`--network none`) PASSED.**
+- Image `spark-pubmed:dev` (12-23 build), with the MedCPT models and the Qwen3.5-4B GGUF bundled. **The offline self-test (`--network none`) PASSED.**
 - Task 1 MRR@5 (`scripts/eval_dev.sh`, cached LLM hints):
 
 | version | 6 official samples | 40 landmark dev q | notes |
@@ -43,5 +43,31 @@ The NIH page says the initial submission does not require the executable image, 
   The landmark set leans toward famous papers. `data/dev/task1_synth.jsonl` has 120 LLM-written questions over four citation tiers (500+, 100-500, 20-100, <20) as a fairer check.
 - Synthetic Task 1 set (LLM-written questions from 120 papers in four citation tiers): v3 MRR 0.865 on the first 108 (a Mac reboot stopped that run), by tier 500+ 0.861, 100-500 0.958, 20-100 0.878, <20 0.694. With CE weighting, all 120: 0.910, by tier 0.917 / 0.975 / 0.925 / 0.825.
 - Task 2 on the 6 official samples (v1): 0 format errors, mean 57 words; gold-citation recall 0.17. Each sample lists only 2 gold PMIDs, so recall against them is only a rough proxy for nugget recall. v3 adds a stronger recency prior, since the sample gold references are mostly 2019-2026.
+- **Held-out Task 2 retrieval check (2026-12-25).** 40 questions from 2025 systematic reviews in the newest 6 shards (`python -m spark.devset sample-t2`, no LLM), plus the 6 samples. Score = gold papers in the top 12 / min(12, gold), averaged. The rule was fixed before the run: a change is kept only if held-out improves and dev does not drop. Tried: an extra BM25 channel restricted to papers from 2019 on (the samples' gold is mostly recent). Measured at commit `2aca1ed` (`--diag 0.08:0,0.08:2019,0.15:0,0.15:2019`):
+
+| config | dev (6) | held-out (40) |
+|---|---|---|
+| recency 0.08, no recent channel (baseline) | 0.333 | 0.106 |
+| recency 0.08 + recent channel from 2019 | 0.333 | 0.096 |
+| recency 0.15, no recent channel (info only) | 0.333 | 0.109 |
+| recency 0.15 + recent channel (info only) | 0.333 | 0.100 |
+
+  The recent channel lost on held-out (-0.010) and was removed. Recency 0.15 was set beforehand as information only, and +0.003 on 40 questions is noise, so 0.08 stays. That commit's pool merge let a paper found by both queries keep the keyword query's BM25 score; the submitted code keeps main's merge (the question query's score), so its own held-out figure is pending (measured on the rebuilt image).
 - Speed under the current machine load (~70 load average, 6 LLM threads): LLM hints ~40 s, Task 1 ~30-60 s per question, Task 2 ~45 s per question. 1,000 questions per task fits easily in the 01-18 → 01-31 window.
 - Image rebuilt 12-24 afternoon (`spark-pubmed:dev`, 11.1 GB, all current code). Offline self-test (`--network none`) PASSED in 77 s with the LLM on. Task 2 on the 6 samples with the baked image: 0 format errors, mean 53 words, gold-citation recall 0.167. A PMID cited twice with different excerpts gets two reference numbers, as the official guidelines require (example 6, "Repeated Citations with Different Excerpts").
+
+## Final checklist before any portal submission
+Submit only when every row is ✅. Rows marked ⏳ cannot pass before the portal opens.
+
+| # | Check | How | Status |
+|---|---|---|---|
+| 1 | Unit tests pass | `scripts/test` | ✅ 2026-12-25, 14 passed |
+| 2 | **Offline container check:** image built from `main` HEAD runs both tasks with all networking off and passes its self-test | `docker build -t spark-pubmed:dev .` then `docker run --rm --network none -v <index>:/data/index:ro -v <corpus>:/data/corpus:ro spark-pubmed:dev selftest` | ⏳ pending rebuild from `main` (last PASS 2026-12-24, previous image) |
+| 3 | Dev evals logged, 0 Task 2 format errors | `scripts/eval_dev.sh` (via `docker_task.sh`) | ✅ 2026-12-24 (Task 1 tables above; Task 2: 0 format errors on the 6 samples, baked image) |
+| 4 | System description, AI-use statement and hashes match the code and the image | `docs/SYSTEM_DESCRIPTION.md`, `docs/HASHES.md` | ⏳ pending the new image ID in `docs/HASHES.md` |
+| 5 | Public repo clean: gitleaks over all history, no data files, MIT licence | `gitleaks git`, `git log --all --name-only` | ✅ 2026-12-24 |
+| 6 | Portal open: **Submit Solution** enabled | portal, after 2027-01-14 23:00 ET | ⏳ |
+| 7 | `team_id` from the portal set in `SPARK_TEAM_ID` | portal | ⏳ |
+| 8 | Official validation script passes on both JSONL files | script not yet published | ⏳ |
+| 9 | 01-15 package: image tarball + its sha256, system description, repo link | `docker save`, `shasum -a 256` | ⏳ (after 6) |
+| 10 | Evaluation questions run, validated, each task under its 3-submission limit | after 2027-01-18; due 01-31 22:59 ET | ⏳ |
