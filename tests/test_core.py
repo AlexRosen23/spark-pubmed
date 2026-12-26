@@ -150,7 +150,7 @@ def _bare_task2(**kw):
 
     t = Task2.__new__(Task2)  # skip model loading
     t.n_docs, t.per_doc, t.n_ev, t.min_support, t.unans_ce, t.llm = 12, 2, 12, 0.35, -4.0, None
-    t.rec_w = kw.get("rec_w", 0.08)
+    t.rec_w, t.merge = kw.get("rec_w", 0.08), kw.get("merge", "kw")
     return t
 
 
@@ -172,11 +172,13 @@ def test_t2_pool_keeps_the_question_query_score_for_shared_papers():
         def bm25(self, text, k, year_range=None, **_):
             return by_kw if text == "kw terms" else by_q
 
-    t = _bare_task2(rec_w=0.0)
+    t = _bare_task2(rec_w=0.0, merge="q")
     t.c, t.ce = C(), _ZeroCE()
     got = {d.pmid for d, _ in t.rank("What is known about x?", "kw terms")}
-    # pmid 100 is last by the question query (score 0) and stays out of the head of 80, as on main
+    # pmid 100 is last by the question query (score 0) and stays out of the head of 80
     assert len(got) == 80 and 100 not in got and 1 in got
+    t.merge = "kw"  # the keyword query's score (1000) wins and lifts it into the head
+    assert 100 in {d.pmid for d, _ in t.rank("What is known about x?", "kw terms")}
 
 
 def test_t2_diag_scores_gold_in_the_top_per_set(capsys):
@@ -203,4 +205,4 @@ def test_t2_diag_scores_gold_in_the_top_per_set(capsys):
     diag(t, recs, [0.0])
     line = capsys.readouterr().out.strip()
     # dev: both gold in the top 12 -> 1.0; held-out: pmid 1 excluded, pmid 20 ranks last -> 0/2
-    assert line == "DIAG rec_w=0.00  dev: 1.000 (n=1)  heldout: 0.000 (n=1)"
+    assert line == "DIAG rec_w=0.00 merge=kw  dev: 1.000 (n=1)  heldout: 0.000 (n=1)"
