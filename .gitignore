@@ -31,3 +31,5 @@ data/samples/
 docs/official/
 data/dev/task1_synth_seed.jsonl
 data/dev/task1_synth_rest.jsonl
+data/dev/task2_heldout.jsonl
+data/dev/task2_diag.jsonl

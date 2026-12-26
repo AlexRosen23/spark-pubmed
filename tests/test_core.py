@@ -143,3 +143,49 @@ def test_rare_terms_and_cited_and_query(tmp_path):
     rare = c.rare_terms("Which paper won the Nobel prize for telomerase in Tetrahymena?", 3)
     assert rare and all(t not in ("nobel", "prize", "paper") for _, t in rare)
     assert c.all_terms_by_cites(["tetrahymena", "extracts"], k=5) == [100]
+
+
+def _bare_task2(**kw):
+    from spark.task2 import Task2
+
+    t = Task2.__new__(Task2)  # skip model loading
+    t.n_docs, t.per_doc, t.n_ev, t.min_support, t.unans_ce, t.llm = 12, 2, 12, 0.35, -4.0, None
+    t.rec_w, t.recent_from, t.min_words = kw.get("rec_w", 0.08), kw.get("recent_from", 0), kw.get("min_words", 0)
+    return t
+
+
+def test_t2_pad_tops_up_short_answers_within_limits():
+    from spark.search import Doc
+
+    ev = [{"doc": Doc(pmid=i), "text": f"Finding number {i} was observed in the cohort of patients studied here."}
+          for i in (1, 1, 2, 3, 4, 5, 6)]
+    t = _bare_task2(min_words=50)
+    out = t.pad([{"text": "Short answer.", "evidence": [1]}], ev)
+    words = sum(len(s["text"].split()) for s in out)
+    assert words >= 50 and words <= 100 and len(out) <= 5
+    cited = [ev[i - 1]["doc"].pmid for s in out for i in s["evidence"]]
+    assert len(cited) == len(set(cited))  # one padded excerpt per paper not yet cited
+    assert _bare_task2(min_words=0).pad([{"text": "Short.", "evidence": [1]}], ev) == [{"text": "Short.", "evidence": [1]}]
+
+
+def test_t2_recent_channel_adds_recent_papers_to_the_head():
+    from spark.search import Doc
+
+    old = [Doc(pmid=i, abstract="x", year=2005, bm25=100.0 - i) for i in range(1, 101)]
+    new = [Doc(pmid=1000 + i, abstract="x", year=2023, bm25=5.0 - i * 0.01) for i in range(5)]
+
+    class C:
+        def bm25(self, text, k, year_range=None, **_):
+            return new if year_range else old + new
+
+    class CE:
+        def score(self, q, texts):
+            import numpy as np
+
+            return np.zeros(len(texts))
+
+    for rf, expect in ((0, False), (2019, True)):
+        t = _bare_task2(recent_from=rf, rec_w=0.0)
+        t.c, t.ce = C(), CE()
+        got = {d.pmid for d, _ in t.rank("What is known about x?")}
+        assert (1000 in got) is expect
