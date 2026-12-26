@@ -94,17 +94,15 @@ def short_cite(d: Doc) -> str:
 
 class Task2:
     def __init__(self, corpus: Corpus, use_llm: bool = True, n_docs: int = 12, per_doc: int = 2, n_ev: int = 12,
-                 min_support: float = 0.35, unans_ce: float = -4.0, rec_w: float = 0.08, recent_from: int = 0,
-                 min_words: int = 0):
+                 min_support: float = 0.35, unans_ce: float = -4.0, rec_w: float = 0.08):
         from .rerank import CrossEncoder
 
         self.c = corpus
         self.ce = CrossEncoder()
         self.n_docs, self.per_doc, self.n_ev = n_docs, per_doc, n_ev
         self.min_support, self.unans_ce = min_support, unans_ce
-        # recency: per-year bonus around 2018, and an extra BM25 channel restricted to papers from recent_from on
-        # (the curation SOP asks for "the most recent, highest-quality evidence"); 0 disables the channel
-        self.rec_w, self.recent_from, self.min_words = rec_w, recent_from, min_words
+        # per-year recency bonus around 2018 (the curation SOP asks for "the most recent, highest-quality evidence")
+        self.rec_w = rec_w
         self.llm = None
         if use_llm:
             from .llm import LLM
@@ -131,22 +129,14 @@ class Task2:
         """All cross-encoded candidates, best first (retrieve() keeps the top n_docs)."""
         m = SINCE.search(q)
         yr = (int(m.group(1)), 2100) if m else None
-        channels = [("gen", clean_query(q), 150, yr), ("gen", kw, 150, yr)]
-        if self.recent_from and not yr:
-            channels += [("rec", clean_query(q), 60, (self.recent_from, 2100)), ("rec", kw, 60, (self.recent_from, 2100))]
-        heads: list[tuple[str, list[Doc]]] = []
-        for kind, text, k, rng in channels:
+        pool: dict[int, Doc] = {}
+        for text, k in ((clean_query(q), 150), (kw, 150)):
             if text:
-                got = [d for d in self.c.bm25(text, k, year_range=rng) if d.abstract and "Retracted Publication" not in d.pubtypes]
-                heads.append((kind, got))
-        # the general channels share one BM25-sorted head of 80; each recent channel adds its own top 30
-        general = sorted({d.pmid: d for kind, got in heads if kind == "gen" for d in got}.values(), key=lambda d: -d.bm25)[:80]
-        head = {d.pmid: d for d in general}
-        for kind, got in heads:
-            if kind == "rec":
-                for d in got[:30]:
-                    head.setdefault(d.pmid, d)
-        head = list(head.values())
+                for d in self.c.bm25(text, k, year_range=yr):
+                    pool.setdefault(d.pmid, d)  # a paper both queries find keeps the question query's BM25 score
+        docs = [d for d in pool.values() if d.abstract and "Retracted Publication" not in d.pubtypes]
+        docs.sort(key=lambda d: -d.bm25)
+        head = docs[:80]
         if not head:
             return []
         s = self.ce.score(q, [d.text[:2000] for d in head])
@@ -242,23 +232,6 @@ class Task2:
                 kept.append({"text": text if text.endswith((".", "!", "?")) else text + ".", "evidence": good[:3]})
         return kept
 
-    def pad(self, sents: list[dict], ev: list[dict]) -> list[dict]:
-        """Short answers (the guidelines aim for 50-100 words) get the best unused excerpts from papers not yet
-        cited, verbatim, while the answer stays within 5 sentences and 100 words."""
-        words = sum(len(s["text"].split()) for s in sents)
-        used = {ev[i - 1]["doc"].pmid for s in sents for i in s["evidence"]}
-        for i, e in enumerate(ev, 1):
-            if words >= self.min_words or len(sents) >= 5:
-                break
-            n = len(e["text"].split())
-            if e["doc"].pmid in used or words + n > 100:
-                continue
-            text = e["text"] if e["text"].endswith((".", "!", "?")) else e["text"] + "."
-            sents.append({"text": text, "evidence": [i]})
-            used.add(e["doc"].pmid)
-            words += n
-        return sents
-
     # ---------- output ----------
     def answer(self, q: str) -> dict:
         kw = self.keywords(q)
@@ -272,7 +245,6 @@ class Task2:
         sents = self.check(sents, ev)
         if not sents:  # LLM output failed every check: fall back to extractive
             sents = self.check([{"text": e["text"], "evidence": [i]} for i, e in enumerate(ev[:3], 1)], ev)
-        sents = self.pad(sents, ev)
         num: dict[int, int] = {}
         body, sent_objs = [], []
         for k, s in enumerate(sents, 1):
@@ -302,25 +274,24 @@ def submission_record(rec: dict, ans: dict, team_id: str, sub_id: str, idx: int)
     return out
 
 
-def diag(t2: Task2, recs: list[dict], configs: list[tuple[float, int]]) -> None:
-    """Where the gold PMIDs land in retrieval, per (rec_w, recent_from) config and per question set ("set" field).
+def diag(t2: Task2, recs: list[dict], rec_ws: list[float]) -> None:
+    """Where the gold PMIDs land in retrieval, per recency weight and per question set ("set" field).
     Score = gold PMIDs in the top n_docs / min(n_docs, |gold|), averaged over questions. A record's "exclude"
-    PMIDs (a held-out review itself) are removed first. Cross-encoder scores are computed once per recent_from
-    with no recency bonus; each rec_w is applied afterwards."""
+    PMIDs (a held-out review itself) are removed first. Cross-encoder scores are computed once with no
+    recency bonus; each rec_w is applied afterwards."""
     items = [(question_text(r), {str(x) for x in r.get("gold", [])}, {str(x) for x in r.get("exclude", [])},
               r.get("set", "dev")) for r in recs]
     kws = {q: t2.keywords(q) for q, *_ in items}
-    for rf in sorted({c[1] for c in configs}):
-        t2.recent_from, t2.rec_w = rf, 0.0
-        raw = {q: [(d, v) for d, v in t2.rank(q, kws[q]) if str(d.pmid) not in ex] for q, _, ex, _ in items}
-        for rw in sorted({c[0] for c in configs if c[1] == rf}):
-            per: dict[str, list[float]] = {}
-            for q, g, _, st in items:
-                ranked = sorted(raw[q], key=lambda x: -(x[1] + rw * max(-8, min(8, (x[0].year or 2015) - 2018))))
-                top = {str(d.pmid) for d, _ in ranked[: t2.n_docs]}
-                per.setdefault(st, []).append(len(g & top) / max(1, min(t2.n_docs, len(g))))
-            line = "  ".join(f"{st}: {sum(v) / len(v):.3f} (n={len(v)})" for st, v in sorted(per.items()))
-            print(f"DIAG rec_w={rw:.2f} recent_from={rf or '-'}  {line}", flush=True)
+    t2.rec_w = 0.0
+    raw = {q: [(d, v) for d, v in t2.rank(q, kws[q]) if str(d.pmid) not in ex] for q, _, ex, _ in items}
+    for rw in rec_ws:
+        per: dict[str, list[float]] = {}
+        for q, g, _, st in items:
+            ranked = sorted(raw[q], key=lambda x: -(x[1] + rw * max(-8, min(8, (x[0].year or 2015) - 2018))))
+            top = {str(d.pmid) for d, _ in ranked[: t2.n_docs]}
+            per.setdefault(st, []).append(len(g & top) / max(1, min(t2.n_docs, len(g))))
+        line = "  ".join(f"{st}: {sum(v) / len(v):.3f} (n={len(v)})" for st, v in sorted(per.items()))
+        print(f"DIAG rec_w={rw:.2f}  {line}", flush=True)
 
 
 def main() -> None:
@@ -333,15 +304,12 @@ def main() -> None:
     ap.add_argument("--team-id", default=os.environ.get("SPARK_TEAM_ID", "TEAM_ID"))
     ap.add_argument("--submission-id", default="run1")
     ap.add_argument("--rec-w", type=float, default=float(os.environ.get("SPARK_T2_REC_W", "0.08")))
-    ap.add_argument("--recent-from", type=int, default=int(os.environ.get("SPARK_T2_RECENT_FROM", "0")))
-    ap.add_argument("--min-words", type=int, default=int(os.environ.get("SPARK_T2_MIN_WORDS", "0")))
-    ap.add_argument("--diag", help="retrieval check only: comma-separated rec_w:recent_from configs, e.g. 0.08:0,0.15:2019")
+    ap.add_argument("--diag", help="retrieval check only: comma-separated recency weights, e.g. 0.08,0.15")
     a = ap.parse_args()
-    t2 = Task2(Corpus(a.index, a.corpus), use_llm=not a.no_llm, rec_w=a.rec_w, recent_from=a.recent_from,
-               min_words=a.min_words)
+    t2 = Task2(Corpus(a.index, a.corpus), use_llm=not a.no_llm, rec_w=a.rec_w)
     recs = [json.loads(l) for l in open(a.questions) if l.strip()]
     if a.diag:
-        diag(t2, recs, [(float(x.split(":")[0]), int(x.split(":")[1])) for x in a.diag.split(",")])
+        diag(t2, recs, [float(x) for x in a.diag.split(",")])
         return
     t0 = time.time()
     with open(a.out, "w") as fo:

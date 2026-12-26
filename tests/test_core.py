@@ -150,42 +150,57 @@ def _bare_task2(**kw):
 
     t = Task2.__new__(Task2)  # skip model loading
     t.n_docs, t.per_doc, t.n_ev, t.min_support, t.unans_ce, t.llm = 12, 2, 12, 0.35, -4.0, None
-    t.rec_w, t.recent_from, t.min_words = kw.get("rec_w", 0.08), kw.get("recent_from", 0), kw.get("min_words", 0)
+    t.rec_w = kw.get("rec_w", 0.08)
     return t
 
 
-def test_t2_pad_tops_up_short_answers_within_limits():
+class _ZeroCE:
+    def score(self, q, texts):
+        import numpy as np
+
+        return np.zeros(len(texts))
+
+
+def test_t2_pool_keeps_the_question_query_score_for_shared_papers():
     from spark.search import Doc
 
-    ev = [{"doc": Doc(pmid=i), "text": f"Finding number {i} was observed in the cohort of patients studied here."}
-          for i in (1, 1, 2, 3, 4, 5, 6)]
-    t = _bare_task2(min_words=50)
-    out = t.pad([{"text": "Short answer.", "evidence": [1]}], ev)
-    words = sum(len(s["text"].split()) for s in out)
-    assert words >= 50 and words <= 100 and len(out) <= 5
-    cited = [ev[i - 1]["doc"].pmid for s in out for i in s["evidence"]]
-    assert len(cited) == len(set(cited))  # one padded excerpt per paper not yet cited
-    assert _bare_task2(min_words=0).pad([{"text": "Short.", "evidence": [1]}], ev) == [{"text": "Short.", "evidence": [1]}]
-
-
-def test_t2_recent_channel_adds_recent_papers_to_the_head():
-    from spark.search import Doc
-
-    old = [Doc(pmid=i, abstract="x", year=2005, bm25=100.0 - i) for i in range(1, 101)]
-    new = [Doc(pmid=1000 + i, abstract="x", year=2023, bm25=5.0 - i * 0.01) for i in range(5)]
+    by_q = [Doc(pmid=i, abstract="x", year=2015, bm25=100.0 - i) for i in range(1, 101)]
+    by_kw = [Doc(pmid=100, abstract="x", year=2015, bm25=1000.0)] + [Doc(pmid=200 + i, abstract="x", year=2015,
+                                                                         bm25=50.0) for i in range(5)]
 
     class C:
         def bm25(self, text, k, year_range=None, **_):
-            return new if year_range else old + new
+            return by_kw if text == "kw terms" else by_q
+
+    t = _bare_task2(rec_w=0.0)
+    t.c, t.ce = C(), _ZeroCE()
+    got = {d.pmid for d, _ in t.rank("What is known about x?", "kw terms")}
+    # pmid 100 is last by the question query (score 0) and stays out of the head of 80, as on main
+    assert len(got) == 80 and 100 not in got and 1 in got
+
+
+def test_t2_diag_scores_gold_in_the_top_per_set(capsys):
+    from spark.search import Doc
+
+    docs = [Doc(pmid=i, abstract="x", year=2010 + i, bm25=50.0 - i) for i in range(1, 21)]
+
+    class C:
+        def bm25(self, text, k, year_range=None, **_):
+            return docs
 
     class CE:
         def score(self, q, texts):
             import numpy as np
 
-            return np.zeros(len(texts))
+            return np.arange(len(texts), 0, -1, dtype=float)  # keeps BM25 order: pmid 1 best
 
-    for rf, expect in ((0, False), (2019, True)):
-        t = _bare_task2(recent_from=rf, rec_w=0.0)
-        t.c, t.ce = C(), CE()
-        got = {d.pmid for d, _ in t.rank("What is known about x?")}
-        assert (1000 in got) is expect
+    from spark.task2 import diag
+
+    t = _bare_task2()
+    t.c, t.ce, t.keywords = C(), CE(), lambda q: ""
+    recs = [{"id": "a", "set": "dev", "q": "Q one?", "gold": [1, 2]},
+            {"id": "b", "set": "heldout", "q": "Q two?", "gold": [1, 20], "exclude": [1]}]
+    diag(t, recs, [0.0])
+    line = capsys.readouterr().out.strip()
+    # dev: both gold in the top 12 -> 1.0; held-out: pmid 1 excluded, pmid 20 ranks last -> 0/2
+    assert line == "DIAG rec_w=0.00  dev: 1.000 (n=1)  heldout: 0.000 (n=1)"
